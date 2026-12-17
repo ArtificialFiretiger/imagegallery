@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "Collection": {
+      "title": "Exhibition Collection",
+      "description": "Metadata and visual summary for a curated 3D gallery exhibition with a 48-hour lifetime.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator who owns this collection.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Exhibition title displayed on cards and in the 3D gallery header.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "curator": {
+          "type": "string",
+          "description": "Optional curator or studio credit.",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional curatorial overview note.",
+          "minLength": 0,
+          "maxLength": 280
+        },
+        "galleryId": {
+          "type": "string",
+          "description": "Selected 3D architectural gallery room identifier.",
+          "maxLength": 32,
+          "enum": [
+            "white-cube",
+            "parisian-salon",
+            "brutalist-rotunda",
+            "kyoto-pavilion",
+            "foundry-loft",
+            "obsidian-vault",
+            "mediterranean-cloister",
+            "nordic-birch",
+            "art-deco-hall",
+            "glass-conservatory"
+          ]
+        },
+        "lightingId": {
+          "type": "string",
+          "description": "Selected universal lighting environment identifier.",
+          "maxLength": 32,
+          "enum": [
+            "soft-daylight",
+            "north-overcast",
+            "golden-hour",
+            "warm-tungsten",
+            "dramatic-pinspot",
+            "blue-hour",
+            "candlelight-nocturne",
+            "rose-dawn",
+            "emerald-shade",
+            "lunar-silver"
+          ]
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether this exhibition can be discovered and walked in the public showcase."
+        },
+        "customCount": {
+          "type": "integer",
+          "description": "Number of user-uploaded images placed across the 30 wall slots (0..30)."
+        },
+        "hasRecordedTour": {
+          "type": "boolean",
+          "description": "Whether a recorded camera walkthrough tour is attached to this collection."
+        },
+        "previewThumbnails": {
+          "type": "array",
+          "description": "Up to 4 compact JPEG thumbnail data URLs for the landing page exhibition card."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the collection was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest save (resets the 48-hour retention timer)."
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Epoch millisecond deadline (48 hours after updatedAt) when the collection expires."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "curator",
+        "description",
+        "galleryId",
+        "lightingId",
+        "isPublic",
+        "customCount",
+        "hasRecordedTour",
+        "previewThumbnails",
+        "createdAt",
+        "updatedAt",
+        "expiresAtMs"
+      ]
+    },
+    "CollectionSlot": {
+      "title": "Exhibition Wall Slot",
+      "description": "Individual framed artwork slot (0..29) storing plaque metadata and compressed image data URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the parent collection owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "integer",
+          "description": "Wall slot position index from 0 to 29."
+        },
+        "title": {
+          "type": "string",
+          "description": "Artwork plaque title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "artist": {
+          "type": "string",
+          "description": "Artwork plaque artist or credit.",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "year": {
+          "type": "string",
+          "description": "Artwork year string.",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "isCustom": {
+          "type": "boolean",
+          "description": "Whether the slot holds a user-uploaded image."
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Compressed base64 JPEG data URL (under 700 KB) when isCustom is true, or empty string.",
+          "minLength": 0,
+          "maxLength": 700000
+        },
+        "aspectRatio": {
+          "type": "number",
+          "description": "Image width-to-height ratio clamped between 0.45 and 2.2."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest slot update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "index",
+        "title",
+        "artist",
+        "year",
+        "isCustom",
+        "imageUrl",
+        "aspectRatio",
+        "updatedAt"
+      ]
+    },
+    "CollectionTour": {
+      "title": "Recorded Camera Tour",
+      "description": "Recorded 3D camera walkthrough keyframes for playback.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the parent collection owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Total tour duration in milliseconds."
+        },
+        "recordedAt": {
+          "type": "integer",
+          "description": "Client recording timestamp in milliseconds."
+        },
+        "galleryId": {
+          "type": "string",
+          "description": "Gallery ID active during the recorded tour.",
+          "maxLength": 32
+        },
+        "keyframes": {
+          "type": "array",
+          "description": "Array of camera pose keyframes (2..3600 entries)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the tour was saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "durationMs",
+        "recordedAt",
+        "galleryId",
+        "keyframes",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/collections/{collectionId}": {
+      "schema": {
+        "$ref": "#/entities/Collection"
+      },
+      "description": "Top-level exhibition metadata documents (owner-scoped or publicly shared, 48-hour retention)."
+    },
+    "/collections/{collectionId}/slots/{slotId}": {
+      "schema": {
+        "$ref": "#/entities/CollectionSlot"
+      },
+      "description": "Per-slot artwork metadata and compressed image payloads (slot-00 through slot-29)."
+    },
+    "/collections/{collectionId}/tours/{tourId}": {
+      "schema": {
+        "$ref": "#/entities/CollectionTour"
+      },
+      "description": "Recorded camera walkthrough keyframes stored in doc 'main'."
+    }
+  }
+}

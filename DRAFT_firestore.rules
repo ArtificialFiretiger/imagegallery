@@ -1,0 +1,376 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCollectionId(id) {
+      return isValidId(id) && id.size() >= 6 && id.size() <= 64 && id.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidSlotId(id) {
+      return isValidId(id) && id.size() == 7 && id.matches('^slot-(0[0-9]|1[0-9]|2[0-9])$');
+    }
+
+    function isValidTourId(id) {
+      return isValidId(id) && id == 'main';
+    }
+
+    function isValidGalleryId(gid) {
+      return gid is string && gid.size() <= 32 && gid in [
+        'white-cube',
+        'parisian-salon',
+        'brutalist-rotunda',
+        'kyoto-pavilion',
+        'foundry-loft',
+        'obsidian-vault',
+        'mediterranean-cloister',
+        'nordic-birch',
+        'art-deco-hall',
+        'glass-conservatory'
+      ];
+    }
+
+    function isValidLightingId(lid) {
+      return lid is string && lid.size() <= 32 && lid in [
+        'soft-daylight',
+        'north-overcast',
+        'golden-hour',
+        'warm-tungsten',
+        'dramatic-pinspot',
+        'blue-hour',
+        'candlelight-nocturne',
+        'rose-dawn',
+        'emerald-shade',
+        'lunar-silver'
+      ];
+    }
+
+    function isValidDataImageUrl(url) {
+      return url is string &&
+        url.size() >= 24 &&
+        (
+          url[0:23] == 'data:image/jpeg;base64,' ||
+          url[0:22] == 'data:image/jpg;base64,' ||
+          url[0:22] == 'data:image/png;base64,' ||
+          url[0:23] == 'data:image/webp;base64,'
+        );
+    }
+
+    function isValidThumbnailList(thumbs) {
+      return thumbs is list &&
+        thumbs.size() <= 4 &&
+        (
+          thumbs.size() == 0 ||
+          (
+            isValidDataImageUrl(thumbs[0]) &&
+            thumbs[0].size() <= 45000
+          )
+        );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap: no existing()/diff() inside) ---
+    function isValidCollection(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'curator',
+          'description',
+          'galleryId',
+          'lightingId',
+          'isPublic',
+          'customCount',
+          'hasRecordedTour',
+          'previewThumbnails',
+          'createdAt',
+          'updatedAt',
+          'expiresAtMs'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'curator',
+          'description',
+          'galleryId',
+          'lightingId',
+          'isPublic',
+          'customCount',
+          'hasRecordedTour',
+          'previewThumbnails',
+          'createdAt',
+          'updatedAt',
+          'expiresAtMs'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.curator is string && data.curator.size() <= 60 &&
+        data.description is string && data.description.size() <= 280 &&
+        isValidGalleryId(data.galleryId) &&
+        isValidLightingId(data.lightingId) &&
+        data.isPublic is bool &&
+        data.customCount is int && data.customCount >= 0 && data.customCount <= 30 &&
+        data.hasRecordedTour is bool &&
+        isValidThumbnailList(data.previewThumbnails) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.expiresAtMs is int &&
+        data.expiresAtMs > request.time.toMillis() &&
+        data.expiresAtMs <= request.time.toMillis() + 176400000;
+    }
+
+    function isValidSlot(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'index',
+          'title',
+          'artist',
+          'year',
+          'isCustom',
+          'imageUrl',
+          'aspectRatio',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'index',
+          'title',
+          'artist',
+          'year',
+          'isCustom',
+          'imageUrl',
+          'aspectRatio',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.index is int && data.index >= 0 && data.index <= 29 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.artist is string && data.artist.size() <= 60 &&
+        data.year is string && data.year.size() <= 16 &&
+        data.isCustom is bool &&
+        data.imageUrl is string &&
+        data.imageUrl.size() <= 700000 &&
+        (
+          (!data.isCustom && data.imageUrl.size() == 0) ||
+          (data.isCustom && isValidDataImageUrl(data.imageUrl))
+        ) &&
+        (data.aspectRatio is float || data.aspectRatio is int) &&
+        data.aspectRatio >= 0.45 && data.aspectRatio <= 2.2 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTour(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'durationMs',
+          'recordedAt',
+          'galleryId',
+          'keyframes',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'durationMs',
+          'recordedAt',
+          'galleryId',
+          'keyframes',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.durationMs is int && data.durationMs >= 200 && data.durationMs <= 1800000 &&
+        data.recordedAt is int && data.recordedAt >= 0 &&
+        isValidGalleryId(data.galleryId) &&
+        data.keyframes is list &&
+        data.keyframes.size() >= 2 &&
+        data.keyframes.size() <= 3600 &&
+        data.keyframes[0] is map &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /collections/{collectionId} {
+      allow get: if isValidCollectionId(collectionId) && (
+        existing().isPublic == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+
+      allow list: if existing().isPublic == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isVerifiedSignedIn() &&
+        isValidCollectionId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedSignedIn() &&
+        isValidCollectionId(collectionId) &&
+        isValidCollection(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'curator',
+          'description',
+          'galleryId',
+          'lightingId',
+          'isPublic',
+          'customCount',
+          'hasRecordedTour',
+          'previewThumbnails',
+          'updatedAt',
+          'expiresAtMs'
+        ]);
+
+      allow delete: if isVerifiedSignedIn() &&
+        isValidCollectionId(collectionId) &&
+        existing().ownerId == request.auth.uid;
+
+      // --- Master Gate Subcollection: Artwork Slots (0..29) ---
+      match /slots/{slotId} {
+        function parentCol() {
+          return get(/databases/$(database)/documents/collections/$(collectionId)).data;
+        }
+
+        function parentExists() {
+          return exists(/databases/$(database)/documents/collections/$(collectionId));
+        }
+
+        allow get: if isValidCollectionId(collectionId) &&
+          isValidSlotId(slotId) &&
+          parentExists() &&
+          (
+            parentCol().isPublic == true ||
+            (isSignedIn() && parentCol().ownerId == request.auth.uid)
+          );
+
+        allow list: if isValidCollectionId(collectionId) &&
+          parentExists() &&
+          (
+            parentCol().isPublic == true ||
+            (isSignedIn() && parentCol().ownerId == request.auth.uid)
+          );
+
+        allow create: if isVerifiedSignedIn() &&
+          isValidCollectionId(collectionId) &&
+          isValidSlotId(slotId) &&
+          isValidSlot(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          parentExists() &&
+          parentCol().ownerId == request.auth.uid;
+
+        allow update: if isVerifiedSignedIn() &&
+          isValidCollectionId(collectionId) &&
+          isValidSlotId(slotId) &&
+          isValidSlot(incoming()) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().index == existing().index &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'artist',
+            'year',
+            'isCustom',
+            'imageUrl',
+            'aspectRatio',
+            'updatedAt'
+          ]) &&
+          parentExists() &&
+          parentCol().ownerId == request.auth.uid;
+
+        allow delete: if isVerifiedSignedIn() &&
+          isValidCollectionId(collectionId) &&
+          isValidSlotId(slotId) &&
+          existing().ownerId == request.auth.uid &&
+          parentExists() &&
+          parentCol().ownerId == request.auth.uid;
+      }
+
+      // --- Master Gate Subcollection: Recorded Walkthrough Tour ---
+      match /tours/{tourId} {
+        function parentCol() {
+          return get(/databases/$(database)/documents/collections/$(collectionId)).data;
+        }
+
+        function parentExists() {
+          return exists(/databases/$(database)/documents/collections/$(collectionId));
+        }
+
+        allow get: if isValidCollectionId(collectionId) &&
+          isValidTourId(tourId) &&
+          parentExists() &&
+          (
+            parentCol().isPublic == true ||
+            (isSignedIn() && parentCol().ownerId == request.auth.uid)
+          );
+
+        allow list: if isValidCollectionId(collectionId) &&
+          parentExists() &&
+          (
+            parentCol().isPublic == true ||
+            (isSignedIn() && parentCol().ownerId == request.auth.uid)
+          );
+
+        allow create: if isVerifiedSignedIn() &&
+          isValidCollectionId(collectionId) &&
+          isValidTourId(tourId) &&
+          isValidTour(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          parentExists() &&
+          parentCol().ownerId == request.auth.uid;
+
+        allow update: if isVerifiedSignedIn() &&
+          isValidCollectionId(collectionId) &&
+          isValidTourId(tourId) &&
+          isValidTour(incoming()) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'durationMs',
+            'recordedAt',
+            'galleryId',
+            'keyframes',
+            'updatedAt'
+          ]) &&
+          parentExists() &&
+          parentCol().ownerId == request.auth.uid;
+
+        allow delete: if isVerifiedSignedIn() &&
+          isValidCollectionId(collectionId) &&
+          isValidTourId(tourId) &&
+          existing().ownerId == request.auth.uid &&
+          parentExists() &&
+          parentCol().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

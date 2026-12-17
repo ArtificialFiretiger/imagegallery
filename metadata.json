@@ -1,0 +1,6 @@
+{
+  "name": "Atelier 30 — 3D Walkthrough Gallery",
+  "description": "Interactive 3D architectural gallery walkthrough featuring 10 curated spaces and 30 customizable exhibition slots.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
