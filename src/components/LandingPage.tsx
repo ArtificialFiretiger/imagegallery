@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
 import {
   ArrowRight,
   Clock,
   FolderPlus,
+  KeyRound,
   Layers,
   Lock,
-  LogIn,
   LogOut,
   RotateCw,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { GALLERIES, GALLERY_MAP } from '../data/galleries';
@@ -21,11 +21,9 @@ interface LandingPageProps {
   isLoading: boolean;
   errorMessage: string | null;
   openingId: string | null;
-  user: User | null;
-  authReady: boolean;
-  isSigningIn: boolean;
-  onSignIn: () => void;
-  onSignOut: () => void;
+  isCurator: boolean;
+  onOpenCuratorLogin: () => void;
+  onCuratorLogout: () => void;
   onRefresh: () => void;
   onOpenCreate: (preselectedGalleryId?: GalleryId) => void;
   onOpenCollection: (id: string) => void;
@@ -39,11 +37,9 @@ export default function LandingPage({
   isLoading,
   errorMessage,
   openingId,
-  user,
-  authReady,
-  isSigningIn,
-  onSignIn,
-  onSignOut,
+  isCurator,
+  onOpenCuratorLogin,
+  onCuratorLogout,
   onRefresh,
   onOpenCreate,
   onOpenCollection,
@@ -110,33 +106,31 @@ export default function LandingPage({
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {authReady && (
-              user ? (
-                <div className="flex items-center gap-2 rounded-xl border border-white/12 bg-white/5 px-3 py-1.5 text-xs text-stone-200">
-                  <span className="max-w-[120px] truncate font-medium">
-                    {user.displayName || user.email || 'Signed in'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onSignOut}
-                    title="Sign out"
-                    aria-label="Sign out"
-                    className="rounded-md p-1 text-stone-400 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
+            {isCurator ? (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200">
+                <span className="font-medium flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Curator</span>
+                </span>
                 <button
                   type="button"
-                  disabled={isSigningIn}
-                  onClick={onSignIn}
-                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3.5 py-2 text-xs font-medium text-stone-100 hover:bg-white/15 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={onCuratorLogout}
+                  title="Lock Curator Mode"
+                  aria-label="Lock Curator Mode"
+                  className="rounded-md p-1 text-amber-300/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
                 >
-                  <LogIn className="w-3.5 h-3.5 text-amber-300" />
-                  <span>{isSigningIn ? 'Signing in…' : 'Sign In'}</span>
+                  <LogOut className="w-3.5 h-3.5" />
                 </button>
-              )
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenCuratorLogin}
+                className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3.5 py-2 text-xs font-medium text-stone-100 hover:bg-white/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-amber-300" />
+                <span>Curator Login</span>
+              </button>
             )}
             <button
               type="button"
@@ -469,7 +463,7 @@ export default function LandingPage({
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
 
-                          {user && col.ownerId === user.uid && (
+                          {isCurator && (
                             isConfirming ? (
                               <div className="flex items-center gap-1 shrink-0">
                                 <button

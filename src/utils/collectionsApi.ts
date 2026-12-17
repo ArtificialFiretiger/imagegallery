@@ -206,14 +206,10 @@ function isSlotCustomized(slot: ArtworkSlot, def: ArtworkSlot): boolean {
 }
 
 async function purgeExpiredCollection(id: string): Promise<void> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) return;
   try {
     const colRef = doc(db, 'collections', id);
     const colSnap = await getDoc(colRef);
     if (!colSnap.exists()) return;
-    const data = colSnap.data() as FirestoreCollectionDoc;
-    if (data.ownerId !== uid) return;
 
     const slotsSnap = await getDocs(query(collection(db, 'collections', id, 'slots'), limit(30)));
     const batch = writeBatch(db);
@@ -226,33 +222,20 @@ async function purgeExpiredCollection(id: string): Promise<void> {
   }
 }
 
-export async function fetchCollections(currentUid: string | null = auth.currentUser?.uid ?? null): Promise<CollectionSummary[]> {
+export async function fetchCollections(): Promise<CollectionSummary[]> {
   const byId = new Map<string, FirestoreCollectionDoc>();
   const now = Date.now();
-  const expiredOwnedIds: string[] = [];
+  const expiredIds: string[] = [];
 
   try {
-    const publicQuery = query(
+    const q = query(
       collection(db, 'collections'),
-      where('isPublic', '==', true),
-      limit(40)
+      limit(50)
     );
-    const publicSnap = await getDocs(publicQuery);
-    publicSnap.forEach((d) => {
+    const snap = await getDocs(q);
+    snap.forEach((d) => {
       byId.set(d.id, d.data() as FirestoreCollectionDoc);
     });
-
-    if (currentUid) {
-      const ownQuery = query(
-        collection(db, 'collections'),
-        where('ownerId', '==', currentUid),
-        limit(40)
-      );
-      const ownSnap = await getDocs(ownQuery);
-      ownSnap.forEach((d) => {
-        byId.set(d.id, d.data() as FirestoreCollectionDoc);
-      });
-    }
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'collections');
   }
@@ -265,15 +248,13 @@ export async function fetchCollections(currentUid: string | null = auth.currentU
     const expiresAt = data.expiresAtMs || updatedAt + COLLECTION_TTL_MS;
 
     if (now >= expiresAt) {
-      if (currentUid && data.ownerId === currentUid) {
-        expiredOwnedIds.push(id);
-      }
+      expiredIds.push(id);
       return;
     }
 
     summaries.push({
       id,
-      ownerId: data.ownerId,
+      ownerId: data.ownerId || 'curator',
       isPublic: Boolean(data.isPublic),
       name: data.name,
       curator: data.curator,
@@ -289,8 +270,8 @@ export async function fetchCollections(currentUid: string | null = auth.currentU
     });
   });
 
-  if (expiredOwnedIds.length > 0) {
-    void Promise.all(expiredOwnedIds.map((id) => purgeExpiredCollection(id)));
+  if (expiredIds.length > 0) {
+    void Promise.all(expiredIds.map((id) => purgeExpiredCollection(id)));
   }
 
   summaries.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -385,11 +366,7 @@ export async function fetchCollectionById(id: string): Promise<SavedCollection> 
 export async function createSavedCollection(
   payload: SaveCollectionInput
 ): Promise<SavedCollection> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in with Google to create and save collections.');
-  }
-
+  const ownerId = 'curator';
   const name = clampString(payload.name, 'Untitled Exhibition', 80);
   const curator = clampOptionalString(payload.curator, 60);
   const description = clampOptionalString(payload.description, 280);
@@ -406,7 +383,7 @@ export async function createSavedCollection(
   const colRef = doc(db, 'collections', id);
   try {
     await setDoc(colRef, {
-      ownerId: user.uid,
+      ownerId,
       name,
       curator,
       description,
@@ -432,7 +409,7 @@ export async function createSavedCollection(
     if (isSlotCustomized(slot, defaults[slot.index])) {
       const sRef = doc(db, 'collections', id, 'slots', slotDocId(slot.index));
       batch.set(sRef, {
-        ownerId: user.uid,
+        ownerId,
         index: slot.index,
         title: slot.title,
         artist: slot.artist,
@@ -449,7 +426,7 @@ export async function createSavedCollection(
   if (cleanTour) {
     const tRef = doc(db, 'collections', id, 'tours', 'main');
     batch.set(tRef, {
-      ownerId: user.uid,
+      ownerId,
       ...cleanTour,
       updatedAt: serverTimestamp(),
     });
@@ -466,7 +443,7 @@ export async function createSavedCollection(
 
   return {
     id,
-    ownerId: user.uid,
+    ownerId,
     isPublic,
     name,
     curator,
@@ -492,11 +469,6 @@ export async function updateSavedCollection(
   id: string,
   payload: SaveCollectionInput
 ): Promise<SavedCollection> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in with Google to save changes.');
-  }
-
   const name = clampString(payload.name, 'Untitled Exhibition', 80);
   const curator = clampOptionalString(payload.curator, 60);
   const description = clampOptionalString(payload.description, 280);
@@ -516,9 +488,7 @@ export async function updateSavedCollection(
     throw new Error('Collection not found or has expired after 48 hours.');
   }
   const existingData = existingSnap.data() as FirestoreCollectionDoc;
-  if (existingData.ownerId !== user.uid) {
-    throw new Error('Only the exhibition creator can overwrite this collection.');
-  }
+  const ownerId = existingData.ownerId || 'curator';
 
   const { normalizedSlots, previewThumbnails, customCount } = await prepareSlotsForStorage(
     payload.slots
@@ -562,7 +532,7 @@ export async function updateSavedCollection(
     const sRef = doc(db, 'collections', id, 'slots', sId);
     if (isSlotCustomized(slot, defaults[slot.index])) {
       batch.set(sRef, {
-        ownerId: user.uid,
+        ownerId,
         index: slot.index,
         title: slot.title,
         artist: slot.artist,
@@ -582,7 +552,7 @@ export async function updateSavedCollection(
   const tourRef = doc(db, 'collections', id, 'tours', 'main');
   if (cleanTour) {
     batch.set(tourRef, {
-      ownerId: user.uid,
+      ownerId,
       ...cleanTour,
       updatedAt: serverTimestamp(),
     });
@@ -604,7 +574,7 @@ export async function updateSavedCollection(
 
   return {
     id,
-    ownerId: user.uid,
+    ownerId,
     isPublic,
     name,
     curator,
@@ -627,11 +597,6 @@ export async function updateSavedCollection(
 }
 
 export async function deleteSavedCollection(id: string): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in with Google to delete collections.');
-  }
-
   try {
     const slotsSnap = await getDocs(query(collection(db, 'collections', id, 'slots'), limit(30)));
     const batch = writeBatch(db);

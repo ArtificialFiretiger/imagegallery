@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import ControlDock from './components/ControlDock';
 import CreateCollectionModal, {
   type CreateCollectionFormValues,
 } from './components/CreateCollectionModal';
+import CuratorPasswordModal from './components/CuratorPasswordModal';
 import GallerySwitcherModal from './components/GallerySwitcherModal';
 import GalleryViewport from './components/GalleryViewport';
 import LandingPage from './components/LandingPage';
@@ -13,7 +13,11 @@ import TouchJoystick from './components/TouchJoystick';
 import UploadStudioModal from './components/UploadStudioModal';
 import { GALLERIES, GALLERY_MAP } from './data/galleries';
 import { LIGHTING_ENVIRONMENTS, LIGHTING_MAP } from './data/lightingEnvironments';
-import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
+import {
+  clearCuratorAuthentication,
+  isCuratorAuthenticated,
+  subscribeToCuratorAuth,
+} from './lib/curatorAuth';
 import type {
   ArtworkSlot,
   CameraMode,
@@ -54,10 +58,11 @@ function formatErrorMessage(err: unknown, fallback: string): string {
 export default function App() {
   const [view, setView] = useState<'landing' | 'studio'>('landing');
 
-  // Firebase Auth State
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState<boolean>(false);
-  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  // Curator Password State (SecretPassword)
+  const [isCurator, setIsCurator] = useState<boolean>(() => isCuratorAuthenticated());
+  const [curatorModalOpen, setCuratorModalOpen] = useState<boolean>(false);
+  const [curatorPendingAction, setCuratorPendingAction] = useState<(() => void) | null>(null);
+  const [curatorActionDesc, setCuratorActionDesc] = useState<string | undefined>(undefined);
 
   // Landing Page Collection List State
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
@@ -124,18 +129,32 @@ export default function App() {
   const activeSlot = slots[activeSlotIndex] ?? slots[0];
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-    });
-    return unsub;
+    return subscribeToCuratorAuth((authed) => setIsCurator(authed));
+  }, []);
+
+  const requireCurator = useCallback(
+    (action: () => void, description?: string) => {
+      if (isCuratorAuthenticated()) {
+        action();
+      } else {
+        setCuratorActionDesc(description);
+        setCuratorPendingAction(() => action);
+        setCuratorModalOpen(true);
+      }
+    },
+    []
+  );
+
+  const handleCuratorLogout = useCallback(() => {
+    clearCuratorAuthentication();
+    setIsCurator(false);
   }, []);
 
   const loadCollectionsList = useCallback(async () => {
     setIsLoadingCollections(true);
     setCollectionsError(null);
     try {
-      const list = await fetchCollections(auth.currentUser?.uid ?? null);
+      const list = await fetchCollections();
       setCollections(list);
     } catch (err) {
       setCollectionsError(
@@ -147,28 +166,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady) return;
     void loadCollectionsList();
-  }, [authReady, user?.uid, loadCollectionsList]);
-
-  const handleSignIn = useCallback(async () => {
-    setIsSigningIn(true);
-    setCollectionsError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      const msg = formatErrorMessage(err, 'Google sign-in failed.');
-      if (msg !== 'Google sign-in was cancelled.') {
-        setCollectionsError(msg);
-      }
-    } finally {
-      setIsSigningIn(false);
-    }
-  }, []);
-
-  const handleSignOut = useCallback(async () => {
-    await signOutUser();
-  }, []);
+  }, [loadCollectionsList]);
 
   // Auto-dismiss transient save confirmation banner after 4.5s
   useEffect(() => {
@@ -206,26 +205,25 @@ export default function App() {
     };
   }, [view]);
 
-  const handleOpenCreateModal = useCallback((preselectedGalleryId?: GalleryId) => {
-    setCreateInitialGalleryId(preselectedGalleryId ?? 'white-cube');
-    setCreateError(null);
-    setCreateModalOpen(true);
-  }, []);
+  const handleOpenCreateModal = useCallback(
+    (preselectedGalleryId?: GalleryId) => {
+      requireCurator(
+        () => {
+          setCreateInitialGalleryId(preselectedGalleryId ?? 'white-cube');
+          setCreateError(null);
+          setCreateModalOpen(true);
+        },
+        'Enter the curator password (SecretPassword) to create a new exhibition.'
+      );
+    },
+    [requireCurator]
+  );
 
   const handleCreateCollection = useCallback(
     async (values: CreateCollectionFormValues) => {
       setIsCreatingCollection(true);
       setCreateError(null);
       try {
-        if (!auth.currentUser) {
-          setIsSigningIn(true);
-          try {
-            await signInWithGoogle();
-          } finally {
-            setIsSigningIn(false);
-          }
-        }
-
         const defaultSlots = createDefaultArtworks();
         const saved = await createSavedCollection({
           name: values.name,
@@ -321,62 +319,50 @@ export default function App() {
     }
   }, []);
 
-  const handleSaveCollection = useCallback(async () => {
-    setIsSaving(true);
-    setSaveBanner(null);
-    try {
-      if (!auth.currentUser) {
-        setIsSigningIn(true);
+  const handleSaveCollection = useCallback(() => {
+    requireCurator(
+      async () => {
+        setIsSaving(true);
+        setSaveBanner(null);
         try {
-          await signInWithGoogle();
+          const payload = {
+            name: collectionName,
+            curator: collectionCurator,
+            description: collectionDescription,
+            galleryId: activeGalleryId,
+            lightingId: activeLightingId,
+            isPublic: collectionIsPublic,
+            slots,
+            recordedTour,
+          };
+          const saved = collectionId
+            ? await updateSavedCollection(collectionId, payload)
+            : await createSavedCollection(payload);
+
+          setCollectionId(saved.id);
+          setCollectionOwnerId(saved.ownerId);
+          setCollectionIsPublic(saved.isPublic);
+          setExpiresAt(saved.expiresAt);
+          setSlots(saved.slots);
+          setRecordedTour(saved.recordedTour ?? null);
+          setHasUnsavedChanges(false);
+          setSaveBanner({
+            type: 'success',
+            message: 'Saved to Cloud Firestore — hosted for 48 hours before automatic cleanup.',
+          });
+          void loadCollectionsList();
+        } catch (err) {
+          const message = formatErrorMessage(err, 'Failed to save collection.');
+          setSaveBanner({ type: 'error', message });
         } finally {
-          setIsSigningIn(false);
+          setIsSaving(false);
         }
-      }
-
-      const activeUser = auth.currentUser;
-      const canUpdateExisting = Boolean(
-        collectionId && activeUser && collectionOwnerId === activeUser.uid
-      );
-
-      const payload = {
-        name: collectionName,
-        curator: collectionCurator,
-        description: collectionDescription,
-        galleryId: activeGalleryId,
-        lightingId: activeLightingId,
-        isPublic: collectionIsPublic,
-        slots,
-        recordedTour,
-      };
-      const saved =
-        canUpdateExisting && collectionId
-          ? await updateSavedCollection(collectionId, payload)
-          : await createSavedCollection(payload);
-
-      setCollectionId(saved.id);
-      setCollectionOwnerId(saved.ownerId);
-      setCollectionIsPublic(saved.isPublic);
-      setExpiresAt(saved.expiresAt);
-      setSlots(saved.slots);
-      setRecordedTour(saved.recordedTour ?? null);
-      setHasUnsavedChanges(false);
-      setSaveBanner({
-        type: 'success',
-        message: canUpdateExisting
-          ? 'Saved to Cloud Firestore — hosted for 48 hours before automatic cleanup.'
-          : 'Saved your copy to Cloud Firestore for 48 hours.',
-      });
-      void loadCollectionsList();
-    } catch (err) {
-      const message = formatErrorMessage(err, 'Failed to save collection.');
-      setSaveBanner({ type: 'error', message });
-    } finally {
-      setIsSaving(false);
-    }
+      },
+      'Enter the curator password (SecretPassword) to save changes to Firestore.'
+    );
   }, [
+    requireCurator,
     collectionId,
-    collectionOwnerId,
     collectionIsPublic,
     collectionName,
     collectionCurator,
@@ -530,11 +516,13 @@ export default function App() {
           isLoading={isLoadingCollections}
           errorMessage={collectionsError}
           openingId={openingId}
-          user={user}
-          authReady={authReady}
-          isSigningIn={isSigningIn}
-          onSignIn={() => void handleSignIn()}
-          onSignOut={() => void handleSignOut()}
+          isCurator={isCurator}
+          onOpenCuratorLogin={() => {
+            setCuratorActionDesc('Enter the curator password (SecretPassword) to unlock management.');
+            setCuratorPendingAction(null);
+            setCuratorModalOpen(true);
+          }}
+          onCuratorLogout={handleCuratorLogout}
           onRefresh={() => void loadCollectionsList()}
           onOpenCreate={handleOpenCreateModal}
           onOpenCollection={(id) => void handleOpenCollection(id)}
@@ -544,11 +532,28 @@ export default function App() {
         <CreateCollectionModal
           open={createModalOpen}
           initialGalleryId={createInitialGalleryId}
-          isSignedIn={Boolean(user)}
+          isCurator={isCurator}
           isSubmitting={isCreatingCollection}
           errorMessage={createError}
           onSubmit={(values) => void handleCreateCollection(values)}
           onClose={() => setCreateModalOpen(false)}
+        />
+
+        <CuratorPasswordModal
+          open={curatorModalOpen}
+          actionDescription={curatorActionDesc}
+          onSuccess={() => {
+            setIsCurator(true);
+            if (curatorPendingAction) {
+              const action = curatorPendingAction;
+              setCuratorPendingAction(null);
+              action();
+            }
+          }}
+          onClose={() => {
+            setCuratorModalOpen(false);
+            setCuratorPendingAction(null);
+          }}
         />
       </>
     );
@@ -633,7 +638,7 @@ export default function App() {
         hudHidden={hudHidden}
         isSaving={isSaving}
         isSavedOnServer={Boolean(collectionId)}
-        isOwner={Boolean(!collectionId || (user && collectionOwnerId === user.uid))}
+        isOwner={isCurator}
         hasUnsavedChanges={hasUnsavedChanges}
         showTouchControls={showTouchControls}
         saveBanner={saveBanner}
@@ -736,6 +741,23 @@ export default function App() {
         onViewSlotIn3D={jumpToSlot}
         onSaveCollection={() => void handleSaveCollection()}
         onClose={() => setUploadModalOpen(false)}
+      />
+
+      <CuratorPasswordModal
+        open={curatorModalOpen}
+        actionDescription={curatorActionDesc}
+        onSuccess={() => {
+          setIsCurator(true);
+          if (curatorPendingAction) {
+            const action = curatorPendingAction;
+            setCuratorPendingAction(null);
+            action();
+          }
+        }}
+        onClose={() => {
+          setCuratorModalOpen(false);
+          setCuratorPendingAction(null);
+        }}
       />
     </main>
   );

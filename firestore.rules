@@ -211,25 +211,17 @@ service cloud.firestore {
 
     // --- Collection Rules ---
     match /collections/{collectionId} {
-      allow get: if isValidCollectionId(collectionId) && (
-        existing().isPublic == true ||
-        (isSignedIn() && existing().ownerId == request.auth.uid)
-      );
+      allow get: if isValidCollectionId(collectionId);
 
-      allow list: if existing().isPublic == true ||
-        (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow list: if true;
 
-      allow create: if isVerifiedSignedIn() &&
-        isValidCollectionId(collectionId) &&
+      allow create: if isValidCollectionId(collectionId) &&
         isValidCollection(incoming()) &&
-        incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedSignedIn() &&
-        isValidCollectionId(collectionId) &&
+      allow update: if isValidCollectionId(collectionId) &&
         isValidCollection(incoming()) &&
-        existing().ownerId == request.auth.uid &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -247,49 +239,30 @@ service cloud.firestore {
           'expiresAtMs'
         ]);
 
-      allow delete: if isVerifiedSignedIn() &&
-        isValidCollectionId(collectionId) &&
-        existing().ownerId == request.auth.uid;
+      allow delete: if isValidCollectionId(collectionId);
 
       // --- Master Gate Subcollection: Artwork Slots (0..29) ---
       match /slots/{slotId} {
-        function parentCol() {
-          return get(/databases/$(database)/documents/collections/$(collectionId)).data;
-        }
-
         function parentExists() {
           return exists(/databases/$(database)/documents/collections/$(collectionId));
         }
 
         allow get: if isValidCollectionId(collectionId) &&
           isValidSlotId(slotId) &&
-          parentExists() &&
-          (
-            parentCol().isPublic == true ||
-            (isSignedIn() && parentCol().ownerId == request.auth.uid)
-          );
+          parentExists();
 
         allow list: if isValidCollectionId(collectionId) &&
-          parentExists() &&
-          (
-            parentCol().isPublic == true ||
-            (isSignedIn() && parentCol().ownerId == request.auth.uid)
-          );
+          parentExists();
 
-        allow create: if isVerifiedSignedIn() &&
-          isValidCollectionId(collectionId) &&
+        allow create: if isValidCollectionId(collectionId) &&
           isValidSlotId(slotId) &&
           isValidSlot(incoming()) &&
-          incoming().ownerId == request.auth.uid &&
           incoming().updatedAt == request.time &&
-          parentExists() &&
-          parentCol().ownerId == request.auth.uid;
+          parentExists();
 
-        allow update: if isVerifiedSignedIn() &&
-          isValidCollectionId(collectionId) &&
+        allow update: if isValidCollectionId(collectionId) &&
           isValidSlotId(slotId) &&
           isValidSlot(incoming()) &&
-          existing().ownerId == request.auth.uid &&
           incoming().ownerId == existing().ownerId &&
           incoming().index == existing().index &&
           incoming().updatedAt == request.time &&
@@ -302,56 +275,35 @@ service cloud.firestore {
             'aspectRatio',
             'updatedAt'
           ]) &&
-          parentExists() &&
-          parentCol().ownerId == request.auth.uid;
+          parentExists();
 
-        allow delete: if isVerifiedSignedIn() &&
-          isValidCollectionId(collectionId) &&
+        allow delete: if isValidCollectionId(collectionId) &&
           isValidSlotId(slotId) &&
-          existing().ownerId == request.auth.uid &&
-          parentExists() &&
-          parentCol().ownerId == request.auth.uid;
+          parentExists();
       }
 
       // --- Master Gate Subcollection: Recorded Walkthrough Tour ---
       match /tours/{tourId} {
-        function parentCol() {
-          return get(/databases/$(database)/documents/collections/$(collectionId)).data;
-        }
-
         function parentExists() {
           return exists(/databases/$(database)/documents/collections/$(collectionId));
         }
 
         allow get: if isValidCollectionId(collectionId) &&
           isValidTourId(tourId) &&
-          parentExists() &&
-          (
-            parentCol().isPublic == true ||
-            (isSignedIn() && parentCol().ownerId == request.auth.uid)
-          );
+          parentExists();
 
         allow list: if isValidCollectionId(collectionId) &&
-          parentExists() &&
-          (
-            parentCol().isPublic == true ||
-            (isSignedIn() && parentCol().ownerId == request.auth.uid)
-          );
+          parentExists();
 
-        allow create: if isVerifiedSignedIn() &&
-          isValidCollectionId(collectionId) &&
+        allow create: if isValidCollectionId(collectionId) &&
           isValidTourId(tourId) &&
           isValidTour(incoming()) &&
-          incoming().ownerId == request.auth.uid &&
           incoming().updatedAt == request.time &&
-          parentExists() &&
-          parentCol().ownerId == request.auth.uid;
+          parentExists();
 
-        allow update: if isVerifiedSignedIn() &&
-          isValidCollectionId(collectionId) &&
+        allow update: if isValidCollectionId(collectionId) &&
           isValidTourId(tourId) &&
           isValidTour(incoming()) &&
-          existing().ownerId == request.auth.uid &&
           incoming().ownerId == existing().ownerId &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -361,15 +313,11 @@ service cloud.firestore {
             'keyframes',
             'updatedAt'
           ]) &&
-          parentExists() &&
-          parentCol().ownerId == request.auth.uid;
+          parentExists();
 
-        allow delete: if isVerifiedSignedIn() &&
-          isValidCollectionId(collectionId) &&
+        allow delete: if isValidCollectionId(collectionId) &&
           isValidTourId(tourId) &&
-          existing().ownerId == request.auth.uid &&
-          parentExists() &&
-          parentCol().ownerId == request.auth.uid;
+          parentExists();
       }
     }
   }

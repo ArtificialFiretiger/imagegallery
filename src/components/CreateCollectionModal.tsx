@@ -16,7 +16,7 @@ export interface CreateCollectionFormValues {
 interface CreateCollectionModalProps {
   open: boolean;
   initialGalleryId?: GalleryId;
-  isSignedIn: boolean;
+  isCurator?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
   onSubmit: (values: CreateCollectionFormValues) => void;
@@ -26,7 +26,7 @@ interface CreateCollectionModalProps {
 export default function CreateCollectionModal({
   open,
   initialGalleryId = 'white-cube',
-  isSignedIn,
+  isCurator = true,
   isSubmitting,
   errorMessage,
   onSubmit,
@@ -287,9 +287,7 @@ export default function CreateCollectionModal({
 
           <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
             <p className="text-xs text-stone-400">
-              {isSignedIn
-                ? 'Saved to Cloud Firestore for 48 hours.'
-                : 'You will be asked to sign in with Google when creating.'}
+              Saved to Cloud Firestore for 48 hours.
             </p>
             <div className="flex items-center gap-2.5 shrink-0">
               <button
@@ -304,7 +302,7 @@ export default function CreateCollectionModal({
                 disabled={isSubmitting}
                 className="rounded-xl bg-amber-400 px-5 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-300 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
               >
-                {isSubmitting ? 'Creating…' : isSignedIn ? 'Create & Open Gallery' : 'Sign in & Create'}
+                {isSubmitting ? 'Creating…' : 'Create & Open Gallery'}
               </button>
             </div>
           </div>
